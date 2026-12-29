@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Pulse Markets · 市场看板</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 36 36' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M2 24L12 13L18 21L32 6' fill='none' stroke='%236b9eff' stroke-width='6'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="monitor.css">
+  <link rel="stylesheet" href="reader.css">
+  <script defer src="snapshot.js"></script>
+  <script defer src="monitor.js"></script>
+  <script defer src="reader.js"></script>
+</head>
+<body data-view="overview">
+<header>
+  <div class="wrap mast">
+    <a class="wordmark" href="#overview" aria-label="Pulse 市场看板">
+      <svg viewBox="0 0 40 32" aria-hidden="true"><path d="M0 27 13 5h7L7 27Zm11 0L24 5h7L18 27Zm11 0L35 5h5L29 27Z" fill="currentColor"/><path d="M24 5h7L18 27h-7Z" fill="#abd1ff"/></svg>
+      PULSE
+    </a>
+    <nav aria-label="看板模块">
+      <a href="#overview">市场总览</a><a href="#watch">自选行情</a><a href="#macro">宏观数据</a><a href="#wire">财经快讯</a>
+      <a href="#reader" id="read-link">RSS 订阅 <span id="unread" hidden></span></a>
+    </nav>
+    <div class="tools">
+      <span id="clock"></span>
+      <button class="icon" id="refresh" title="刷新数据" aria-label="刷新数据" data-icon="refresh"></button>
+      <button class="icon" id="settings" title="显示与刷新设置" aria-label="显示与刷新设置" data-icon="settings"></button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <noscript>请启用 JavaScript 查看市场数据。</noscript>
+  <div id="notice" role="status" hidden></div>
+  <section id="macro" aria-label="宏观指标"></section>
+  <div id="layout">
+    <div id="primary">
+      <section class="panel" id="focus" aria-label="行情走势">
+        <div class="focus-top">
+          <div id="identity"></div>
+          <div id="controls"></div>
+        </div>
+        <div id="quote"></div>
+        <div id="plot" role="img" tabindex="0"></div>
+        <div id="meta"></div>
+      </section>
+      <section class="panel" id="watch" aria-labelledby="watch-title">
+        <div class="head">
+          <h2 id="watch-title"><span data-icon="star"></span>我的自选 <small id="count"></small></h2>
+          <div class="tools">
+            <select id="market" aria-label="筛选市场">
+              <option value="">全部市场</option><option value="US">美股</option><option value="HK">港股</option><option value="CN">A 股</option>
+            </select>
+            <button class="add" id="add"><span data-icon="plus"></span>添加自选</button>
+          </div>
+        </div>
+        <table>
+          <thead><tr>
+            <th>标的</th>
+            <th><button data-sort="price">最新价</button></th>
+            <th><button data-sort="change_pct">涨跌幅</button></th>
+            <th class="wide"><button data-sort="turnover">成交额</button></th>
+            <th>近 20 日</th>
+            <th class="wide">北京时间</th>
+            <th aria-label="管理"></th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p id="no-rows" class="empty" hidden></p>
+      </section>
+      <section class="panel" id="economy" aria-label="全部宏观数据"></section>
+    </div>
+    <section class="panel" id="wire" aria-labelledby="wire-title">
+      <div class="head">
+        <h2 id="wire-title"><span data-icon="bolt"></span>财经快讯</h2>
+        <div class="tools">
+          <label class="switch"><input type="checkbox" id="important"><i></i>只看重要</label>
+          <button class="icon" id="filter" title="搜索快讯和筛选来源" aria-label="搜索快讯和筛选来源" aria-expanded="false" data-icon="search"></button>
+        </div>
+      </div>
+      <div id="search" hidden>
+        <input id="keyword" type="search" placeholder="搜索关键词、代码…" aria-label="搜索快讯">
+        <select id="source" aria-label="快讯来源"><option value="">全部来源</option><option>方程式新闻</option><option>华尔街见闻</option></select>
+      </div>
+      <div id="categories" aria-label="快讯类别"></div>
+      <div id="feed" tabindex="0"></div>
+    </section>
+  </div>
+  <section id="reader" aria-label="RSS 订阅">
+    <div class="panel library">
+      <div class="head">
+        <h2><span data-icon="rss"></span>订阅阅读</h2>
+        <button class="icon" id="manage-feeds" aria-label="管理订阅" title="管理订阅" data-icon="plus"></button>
+      </div>
+      <div id="shelves"></div>
+      <div class="library-title">订阅源</div>
+      <div id="sources"></div>
+      <div id="feed-status" role="status"></div>
+    </div>
+    <section class="panel inbox" aria-label="订阅文章">
+      <div class="head">
+        <input id="find-article" type="search" aria-label="搜索订阅文章" placeholder="搜索标题、摘要或来源">
+        <button id="mark-list" title="标记当前筛选出的文章为已读">全部已读</button>
+      </div>
+      <div id="articles"></div>
+    </section>
+    <section class="panel reading" id="preview" aria-label="文章摘要"></section>
+  </section>
+  <footer>
+    <span id="status" role="status"></span>
+    <span>公开行情可能延迟 <b>·</b> 北京时间 UTC+8</span>
+  </footer>
+</main>
+<dialog id="picker" aria-labelledby="pick-title">
+  <div class="head"><h2 id="pick-title">添加自选</h2><button class="icon" data-close data-icon="x" aria-label="关闭"></button></div>
+  <form id="new-stock">
+    <label for="ticker">证券代码</label>
+    <div><input id="ticker" placeholder="NVDA / 00700.HK / 600519.SH" maxlength="16" required autocomplete="off" autocapitalize="characters"><button class="add">添加</button></div>
+    <p id="feedback" role="status"></p>
+  </form>
+  <div id="suggest"></div>
+  <p>支持美股、港股和沪深股票。自选仅保存在本浏览器。</p>
+</dialog>
+<dialog id="subscriptions" aria-labelledby="subs-title">
+  <div class="head"><h2 id="subs-title">管理订阅</h2><button class="icon" data-close data-icon="x" aria-label="关闭"></button></div>
+  <form id="subscribe">
+    <label for="feed-url">RSS 或 Atom 公开订阅地址</label>
+    <div><input id="feed-url" type="url" placeholder="https://example.org/feed.xml" maxlength="2048" required autocomplete="off">
+      <button class="add">订阅</button></div>
+  </form>
+  <p id="sub-result" role="status"></p>
+  <div id="feed-options"></div>
+  <p>最多订阅 12 个公开 HTTPS 源。请勿输入需要登录或含密钥的链接。订阅和阅读记录仅保存在此浏览器。</p>
+  <div class="opml">
+    <button id="export-opml">导出 OPML</button>
+    <button id="import-opml">导入 OPML</button>
+    <input type="file" id="opml-file" accept=".opml,.xml" hidden>
+  </div>
+  <div id="import-list" hidden></div>
+</dialog>
+<dialog id="preferences" aria-labelledby="pref-title">
+  <div class="head"><h2 id="pref-title">显示与刷新</h2><button class="icon" data-close data-icon="x" aria-label="关闭"></button></div>
+  <label>行情与快讯<select id="cadence"><option value="30">每 30 秒刷新</option><option value="60">每分钟刷新</option><option value="300">每 5 分钟刷新</option><option value="0">手动刷新</option></select></label>
+  <label>涨跌颜色<select id="palette"><option value="cn">红涨绿跌</option><option value="us">绿涨红跌</option></select></label>
+  <p id="source-info"></p>
+  <p>腾讯财经提供股价、成交额与前复权日线。日线含盘中值，成交额按原币显示。宏观日频数据来自雅虎财经，月度数据来自美国劳工统计局。快讯来自方程式新闻与华尔街见闻。</p>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

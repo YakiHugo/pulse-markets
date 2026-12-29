@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+.env*
+.idea/
+.vscode/
+.pytest_cache/
+.ruff_cache/
+web/snapshot.js
+web/snapshot.tmp
+*.opml
+*.log
+*.local.*
