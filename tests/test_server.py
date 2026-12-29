@@ -76,3 +76,18 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(json.loads(data)["data"], fetch.return_value)
         fetch.assert_called_once_with(url)
         self.assertNotIn(url.encode(), self.request("/snapshot.js")[1])
+
+    @patch.object(server, "CACHE", server.Cache())
+    @patch.object(server, "fetch_events", return_value=[{"title": "CPI"}])
+    @patch.object(server, "fetch_earnings", return_value=None)
+    def test_calendar_routes(self, earnings, events):
+        for _ in range(2):
+            calendar = json.loads(self.request("/api/calendar")[1])
+            self.assertEqual(calendar["data"], [{"title": "CPI"}])
+            rows = json.loads(self.request("/api/earnings?symbols=00700.HK,AAPL,AAPL")[1])
+            self.assertEqual(len(rows), 1)
+            self.assertIsNone(rows[0]["event"])
+            self.assertFalse(rows[0]["failed"])
+        self.assertEqual(self.request("/api/earnings?symbols=INVALID!")[0], 400)
+        earnings.assert_called_once_with("AAPL")
+        events.assert_called_once_with()

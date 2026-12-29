@@ -10,6 +10,8 @@ import time
 from urllib.parse import parse_qs, urlsplit
 
 from . import market, rss
+from .calendar import fetch_events
+from .earnings import fetch_earnings
 from .macro import MACRO, fetch_macro
 from .news import fetch_news
 
@@ -22,6 +24,10 @@ ASSETS = {
     "/monitor.css": ("monitor.css", "text/css"),
     "/reader.js": ("reader.js", "text/javascript"),
     "/reader.css": ("reader.css", "text/css"),
+    "/matching.js": ("matching.js", "text/javascript"),
+    "/alerts.js": ("alerts.js", "text/javascript"),
+    "/agenda.js": ("agenda.js", "text/javascript"),
+    "/tracking.css": ("tracking.css", "text/css"),
 }
 
 
@@ -76,6 +82,7 @@ class Cache:
 CACHE = Cache()
 FEEDS = Cache(limit=32)
 FEED_SLOTS = threading.BoundedSemaphore(4)
+EARNINGS_POOL = ThreadPoolExecutor(max_workers=4)
 
 
 def config():
@@ -99,6 +106,19 @@ def news_data():
     return CACHE.get(("news",), 15, fetch_news)
 
 
+def calendar_data():
+    return CACHE.get(("calendar",), 21600, fetch_events)
+
+
+def earnings_data(names):
+    def get(name):
+        # Cache absent estimates too. An unavailable date is not a network error.
+        result = CACHE.get(("earnings", name), 21600, lambda: {"event": fetch_earnings(name)})
+        return {"symbol": name, "failed": result["failed"], "at": result.get("at"),
+                "event": result.get("data", {}).get("event")}
+    return list(EARNINGS_POOL.map(get, (name for name in names if name[0].isalpha())))
+
+
 def feed_data(url):
     def get():
         with FEED_SLOTS:
@@ -110,11 +130,13 @@ def feed_data(url):
 def snapshot():
     """Offline export only includes example tickers and built-in providers."""
     payload = config()
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         stocks = pool.submit(market.stock_data, EXAMPLES, CACHE)
         macro = pool.submit(macro_data)
         news = pool.submit(news_data)
-    payload.update(stocks=stocks.result(), series=macro.result(), news=news.result(), at=now())
+        agenda = pool.submit(calendar_data)
+    payload.update(stocks=stocks.result(), series=macro.result(), news=news.result(),
+                   agenda=agenda.result(), at=now())
     if not (any(s.get("price") for s in payload["stocks"]) or payload["news"].get("data")
             or any(item.get("data") for item in payload["series"].values())):
         raise RuntimeError("无可用数据，未更新快照")
@@ -180,12 +202,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply((WEB / file).read_bytes(), mime)
         if url.path == "/snapshot.js":
             return self.reply(bootstrap(config()).encode(), "text/javascript")
-        if url.path == "/api/stocks":
+        if url.path in ("/api/stocks", "/api/earnings"):
             try:
                 names = market.symbols(parse_qs(url.query, max_num_fields=1).get("symbols", [""])[0])
             except ValueError:
                 return self.reply(b"{}", status=400)
-            result = market.stock_data(names, CACHE)
+            result = earnings_data(names) if url.path == "/api/earnings" else market.stock_data(names, CACHE)
+        elif url.path == "/api/calendar":
+            result = calendar_data()
         elif url.path == "/api/macro":
             result = macro_data()
         elif url.path == "/api/news":

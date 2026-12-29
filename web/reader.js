@@ -53,6 +53,7 @@
   const activeClass=on=>on?"active":"";
   function drawReader() {
     const list=library(), unread=choose(list,"unread");
+    rssArticles=list;
     $("unread").hidden=!unread.length;
     $("unread").textContent=unread.length;
     $("shelves").innerHTML=Object.entries(shelves).map(([key,name])=>navRow(key,name,choose(list,key).length)).join("");

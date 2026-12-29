@@ -1,0 +1,77 @@
+#alerts-open { position:relative }
+#alert-dot { border-radius:50%; width:7px; height:7px; position:absolute; top:3px; right:3px; background:var(--red) }
+#alert-banner { display:flex; width:100%; margin:0 0 12px; padding:10px; background:#342a1e; color:#ffcf87; white-space:normal }
+.quote-row,.stock-actions,.rule,.history-title,#upcoming { display:flex; gap:10px; align-items:center }
+.quote-row { justify-content:space-between; flex-wrap:wrap }
+.stock-actions button,#desktop-notify { padding:5px 9px; color:var(--ice); font-size:12px; background:var(--soft) }
+.stock-actions button:hover,#desktop-notify:hover { background:#244474 }
+.stock-actions svg { width:15px; height:15px }
+#alerts,#stories { width:min(520px,94%); max-height:85dvh }
+#alert-stock { max-width:180px }
+#sample { color:var(--muted); font-size:13px; margin:8px 0 }
+.rule-fields { align-items:center }
+#threshold { min-width:50px; flex:1 }
+#unit { font:12px var(--mono); color:var(--muted) }
+#rule-message { color:var(--ice); margin:5px 0 }
+#desktop-notify { margin:7px 0 12px }
+.rule,#history>div,#stories-list a { padding:14px 0; border-top:1px solid var(--line) }
+.rule>div { margin-right:auto }
+.rule small,#history small,#stories-list a,#stories-list strong { display:block }
+#stories-list strong { font-size:16px; margin-top:5px }
+#stories-list a { overflow-wrap:anywhere }
+#stories-list a:hover strong,#stories-list small,#rules button,#clear-history { color:var(--ice) }
+#stories-list a p { margin-top:5px }
+.history-title { justify-content:space-between }
+.history-title h3 { font-size:15px }
+#rules button,#clear-history { font-size:13px }
+#agenda,body[data-view=agenda] #layout,body:not([data-view=overview]) #upcoming { display:none }
+#upcoming { padding:9px 15px; margin-bottom:var(--gap); border:1px solid #22334b; background:linear-gradient(105deg,#13223b,#111722 70%); border-radius:8px; font-size:13px }
+#upcoming span { color:var(--ice) }
+#upcoming span:last-child { margin-left:auto }
+#upcoming b { font:13px var(--mono); color:#bbc9de }
+#upcoming svg { width:16px; height:16px; fill:none; stroke:var(--blue); stroke-width:1.7 }
+body[data-view=agenda] #agenda { display:grid; grid-template-columns:290px 1fr; align-items:start; gap:var(--gap); margin:auto; max-width:1210px }
+.agenda-filter { position:sticky; top:12px; padding-bottom:18px }
+.agenda-filter label { display:flex; justify-content:space-between; align-items:center; margin:16px var(--pad); color:#b5c4d9 }
+#agenda-info { font-size:13px; line-height:1.9; margin:0 var(--pad); color:var(--muted) }
+#event-types { padding:0 10px }
+#event-types button { justify-content:space-between; width:100%; padding:10px 12px }
+#event-types button:hover,#event-types button.active { background:var(--soft); color:var(--ice) }
+#event-list h2 { font:600 17px/1.5 "Avenir Next","PingFang SC",sans-serif; padding:16px var(--pad); background:#172131; border-radius:10px 10px 0 0 }
+.event-row { padding:20px var(--pad); display:grid; align-items:start; grid-template-columns:85px 1fr auto; gap:15px; border-top:1px solid #253040 }
+.event-row time { display:grid; font:17px var(--mono); color:var(--ice); gap:7px }
+.event-row a { font-size:12px; color:var(--ice) }
+.event-row p { font-size:13px; color:var(--muted); margin-top:7px; line-height:1.75 }
+.event-row strong { font-size:16px }
+.tag { font-size:11px; color:var(--ice); background:var(--soft); margin:0 7px; padding:3px 6px; border-radius:4px; white-space:nowrap }
+@media(max-width:1090px) {
+  .mast { gap:15px }
+  nav { gap:14px }
+  #clock { display:none }
+}
+@media(max-width:900px) {
+  body[data-view=agenda] #agenda { grid-template-columns:100% }
+  .agenda-filter { position:static }
+  #event-types { display:flex; justify-content:space-between; overflow:auto; gap:3px }
+  #event-types button { font-size:13px; width:auto; padding:7px 6px }
+  #agenda-info { font-size:12px }
+  .mast { gap:9px }
+  nav { font-size:13px; gap:10px }
+}
+@media(max-width:740px) {
+  nav { font-size:12px; gap:10px; overflow-x:auto; scrollbar-width:none }
+  #clock { display:block }
+  .mast { gap:0 }
+  #upcoming { font-size:12px; gap:7px; padding:9px 10px; flex-wrap:wrap }
+  #upcoming span:last-child { display:none }
+  #upcoming b { font-size:12px }
+  .event-row { grid-template-columns:69px 1fr; gap:7px; padding:15px var(--pad) }
+  .event-row a { grid-column:2 }
+  .event-row time { font-size:15px }
+  .event-row strong { font-size:14px }
+  .quote-row { gap:4px }
+  .stock-actions { gap:6px }
+  #condition { max-width:115px }
+  #alerts { padding:16px }
+  .rule-fields { gap:5px }
+}

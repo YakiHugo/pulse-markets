@@ -8,6 +8,8 @@ const esc = text => String(text ?? "").replace(/[&<>"']/g, c => ({
 const external = (url, text) => /^https:\/\/(finance\.yahoo\.com|data\.bls\.gov|eqn\.news|wallstreetcn\.com)\//.test(url)
   ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)} ↗</a>` : esc(text);
 const paths = {
+  bell:"M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7Zm5 10a2.5 2.5 0 0 0 4 0",
+  calendar:"M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2",
   refresh:"M20 10a8.1 8.1 0 0 0-14-3L3 10m0-6v6h6M4 14a8.1 8.1 0 0 0 14 3l3-3m-6 0h6v6",
   settings:"M4 7h3m4 0h9M4 17h9m4 0h3M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
   star:"M12 2.8 14.9 9l6.9.9-5 4.8 1.2 6.6-6-3.2-6 3.2 1.2-6.6-5-4.8L9.1 9Z",
@@ -145,6 +147,7 @@ function renderTable() {
 
 function renderFocus() {
   const isMacro = !!specs[current];
+  document.querySelector(".stock-actions").hidden=isMacro || !current;
   const s = stocks.find(item=>item.symbol===current) || {};
   const m = isMacro ? macroItem(current) : null;
   const points = isMacro ? m.points : bars(s);
@@ -248,14 +251,25 @@ function draw(data, precision, useCandles, monthly) {
 }
 
 function related(text) {
-  return stocks.filter(s=>{
-    const name=s.name?.replace(/-[A-Z]+$/,"").trim();
-    const code=s.symbol.replace(/\.(SH|SZ|HK)$/,"").replaceAll(".","\\.");
-    return (name?.length>=2 && text.toLowerCase().includes(name.toLowerCase())) ||
-      (code.length>=2 && new RegExp(`(?:^|[^A-Z0-9])${code}(?![A-Z0-9])`,"i").test(text)) ||
-      text.includes("$"+s.symbol);
-  }).map(s=>s.symbol);
+  return matchSymbols(stocks,text);
 }
+let rssArticles=[];
+function tickerStories() {
+  const items=new Map();
+  for (const item of [...(news.data||[]),...rssArticles]) {
+    if (related(item.title+" "+item.detail).includes(current)) items.set(item.url,item);
+  }
+  const stories=[...items.values()].sort((a,b)=>(Date.parse(b.time)||0)-(Date.parse(a.time)||0));
+  $("stories-title").textContent=`${current} · 相关资讯 (${stories.length})`;
+  $("stories-list").innerHTML=stories.map(item=>{
+    if (!/^https?:\/\//i.test(item.url)) return "";
+    return `<a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">
+      <small>${esc(item.source)} · ${cnTime(item.time)} ↗</small>
+      <strong>${esc(item.title)}</strong>${item.detail?`<p>${esc(item.detail)}</p>`:""}</a>`;
+  }).join("") || '<p class="empty">最近的快讯和订阅中未找到相关内容</p>';
+  $("stories").showModal();
+}
+$("ticker-stories").onclick=tickerStories;
 function renderNews() {
   const keyword=$("keyword").value.trim().toLowerCase(), source=$("source").value;
   const root=$("feed"), offset=root.scrollTop;
@@ -292,7 +306,7 @@ function selectItem(id) {
 }
 function navigate() {
   const hash=location.hash.slice(1);
-  view=["watch","macro","wire","reader"].includes(hash) ? hash : "overview";
+  view=["watch","macro","wire","reader","agenda"].includes(hash) ? hash : "overview";
   document.body.dataset.view=view;
   all("nav a").forEach(a=>a.classList.toggle("active",a.hash==="#"+view));
   if (view==="macro" && !specs[current]) current=macroIds[0];
@@ -393,6 +407,7 @@ $("new-stock").onsubmit=async event=>{
     stocks.push(item);
     watch.push(item.symbol);
     save("watch",watch);
+    document.dispatchEvent(new Event("watch-changed"));
     renderNews();
     $("market").value="";
     $("picker").close();
@@ -408,6 +423,7 @@ function removeItem(id) {
   watch.splice(index,1);
   stocks=stocks.filter(s=>s.symbol!==id);
   save("watch",watch);
+  document.dispatchEvent(new Event("watch-changed"));
   renderNews();
   selectItem(current===id ? watch[0] : current);
   toast(`已移除 ${id}`,()=>{
@@ -415,6 +431,7 @@ function removeItem(id) {
     watch.splice(index,0,id);
     if (item) stocks.push(item);
     save("watch",watch);
+    document.dispatchEvent(new Event("watch-changed"));
     renderNews();
     selectItem(id);
     refresh();
@@ -448,7 +465,7 @@ document.addEventListener("click",event=>{
   if (button.id==="expand") expand();
 });
 document.addEventListener("keydown",event=>{
-  if (event.key==="Escape" && $("focus").classList.contains("expanded")) expand();
+  if (event.key==="Escape" && !document.querySelector("dialog[open]") && $("focus").classList.contains("expanded")) expand();
 });
 $("add").onclick=openPicker;
 $("market").onchange=renderTable;

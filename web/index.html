@@ -9,9 +9,13 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 36 36' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M2 24L12 13L18 21L32 6' fill='none' stroke='%236b9eff' stroke-width='6'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="monitor.css">
   <link rel="stylesheet" href="reader.css">
+  <link rel="stylesheet" href="tracking.css">
   <script defer src="snapshot.js"></script>
+  <script defer src="matching.js"></script>
   <script defer src="monitor.js"></script>
   <script defer src="reader.js"></script>
+  <script defer src="alerts.js"></script>
+  <script defer src="agenda.js"></script>
 </head>
 <body data-view="overview">
 <header>
@@ -23,9 +27,11 @@
     <nav aria-label="看板模块">
       <a href="#overview">市场总览</a><a href="#watch">自选行情</a><a href="#macro">宏观数据</a><a href="#wire">财经快讯</a>
       <a href="#reader" id="read-link">RSS 订阅 <span id="unread" hidden></span></a>
+      <a href="#agenda">财经日历</a>
     </nav>
     <div class="tools">
       <span id="clock"></span>
+      <button class="icon" id="alerts-open" title="价格提醒" aria-label="价格提醒"><span data-icon="bell"></span><i id="alert-dot" hidden></i></button>
       <button class="icon" id="refresh" title="刷新数据" aria-label="刷新数据" data-icon="refresh"></button>
       <button class="icon" id="settings" title="显示与刷新设置" aria-label="显示与刷新设置" data-icon="settings"></button>
     </div>
@@ -34,7 +40,9 @@
 <main class="wrap">
   <noscript>请启用 JavaScript 查看市场数据。</noscript>
   <div id="notice" role="status" hidden></div>
+  <button id="alert-banner" aria-live="polite" hidden></button>
   <section id="macro" aria-label="宏观指标"></section>
+  <a href="#agenda" id="upcoming" hidden></a>
   <div id="layout">
     <div id="primary">
       <section class="panel" id="focus" aria-label="行情走势">
@@ -42,7 +50,13 @@
           <div id="identity"></div>
           <div id="controls"></div>
         </div>
-        <div id="quote"></div>
+        <div class="quote-row">
+          <div id="quote"></div>
+          <div class="stock-actions" hidden>
+            <button id="ticker-stories">相关资讯</button>
+            <button id="ticker-alert"><span data-icon="bell"></span>设提醒</button>
+          </div>
+        </div>
         <div id="plot" role="img" tabindex="0"></div>
         <div id="meta"></div>
       </section>
@@ -108,11 +122,48 @@
     </section>
     <section class="panel reading" id="preview" aria-label="文章摘要"></section>
   </section>
+  <section id="agenda" aria-label="财经日历">
+    <div class="panel agenda-filter">
+      <div class="head"><h2><span data-icon="calendar"></span>财经日历</h2>
+        <button class="add" id="ical" disabled>导出日历</button></div>
+      <div id="event-types"></div>
+      <label>时间范围<select id="horizon"><option value="7">未来 7 天</option><option value="30">未来 30 天</option><option value="90" selected>未来 90 天</option><option value="365">未来一年</option></select></label>
+      <p id="agenda-info" role="status"></p>
+    </div>
+    <div class="panel" id="event-list"></div>
+  </section>
   <footer>
     <span id="status" role="status"></span>
     <span>公开行情可能延迟 <b>·</b> 北京时间 UTC+8</span>
   </footer>
 </main>
+<dialog id="alerts" aria-labelledby="alert-title">
+  <div class="head"><h2 id="alert-title"><span data-icon="bell"></span>价格提醒</h2><button class="icon" data-close data-icon="x" aria-label="关闭"></button></div>
+  <form id="new-alert">
+    <label>自选股<select id="alert-stock" required></select></label>
+    <div id="sample"></div>
+    <div class="rule-fields">
+      <select id="condition" aria-label="条件">
+        <option value="above">价格 ≥</option><option value="below">价格 ≤</option>
+        <option value="gain">日涨幅 ≥</option><option value="loss">日跌幅 ≥</option>
+      </select>
+      <input id="threshold" type="number" min="0.0001" step="any" required placeholder="目标值" aria-label="目标值">
+      <span id="unit"></span>
+      <button class="add">添加</button>
+    </div>
+    <p id="rule-message" role="status"></p>
+  </form>
+  <p>页面可见时随行情刷新检查。每条提醒只触发一次，报价超过 45 分钟或更新失败时暂停。已满足条件的规则将在下次有效刷新时触发。</p>
+  <button id="desktop-notify">开启桌面通知</button>
+  <div id="rules"></div>
+  <div class="history-title"><h3>触发记录</h3><button id="clear-history">清空记录</button></div>
+  <div id="history"></div>
+</dialog>
+<dialog id="stories" aria-labelledby="stories-title">
+  <div class="head"><h2 id="stories-title">相关资讯</h2><button class="icon" data-close data-icon="x" aria-label="关闭"></button></div>
+  <div id="stories-list"></div>
+  <p>在最近的快讯和已订阅文章中按代码、名称及常用别名匹配，可能有遗漏或误匹配。</p>
+</dialog>
 <dialog id="picker" aria-labelledby="pick-title">
   <div class="head"><h2 id="pick-title">添加自选</h2><button class="icon" data-close data-icon="x" aria-label="关闭"></button></div>
   <form id="new-stock">
