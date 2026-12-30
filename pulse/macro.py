@@ -1,14 +1,16 @@
 """宏观看板公开数据。日线含盘中值，月度数据以所属月 1 日标记。"""
 
+import csv
 import json
 import math
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
 MACRO = {
     "us10y": dict(name="美国10年期国债收益率", unit="%", digits=3, frequency="日", symbol="^TNX"),
+    "t10y2y": dict(name="美债 10Y−2Y 利差", unit="bp", digits=0, frequency="日", symbol="T10Y2Y"),
     "dxy": dict(name="美元指数", unit="点", digits=3, frequency="日", symbol="DX-Y.NYB"),
     "usdcny": dict(name="美元兑人民币", unit="元", digits=4, frequency="日", symbol="CNY=X"),
     "gold": dict(name="黄金期货", unit="美元/盎司", digits=2, frequency="日", symbol="GC=F"),
@@ -62,11 +64,36 @@ def _bls(symbol: str) -> dict[date, float]:
     return values
 
 
+def _fred_spread() -> dict[date, float]:
+    """FRED publishes this matched-date spread in percentage points."""
+    start = date.today() - timedelta(days=180)
+    url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id=T10Y2Y&cosd={start}"
+    with urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=8) as response:
+        body = response.read(65537)
+    if len(body) > 65536:
+        raise ValueError("Oversized FRED response")
+    rows = csv.reader(body.decode("utf-8-sig").splitlines())
+    if next(rows, None) != ["observation_date", "T10Y2Y"]:
+        raise ValueError("Unexpected FRED series")
+    values = {}
+    for row in rows:
+        if len(row) != 2 or row[1] in ("", "."):
+            continue
+        day, bp = date.fromisoformat(row[0]), float(row[1]) * 100
+        if math.isfinite(bp):
+            values[day] = bp
+    return values
+
+
 def fetch_macro(key: str) -> dict:
     """按日期升序返回最近 60 个有效观测。请求失败或无数据时抛异常。"""
     spec = MACRO[key]
     symbol = spec["symbol"]
-    if spec["frequency"] == "日":
+    if key == "t10y2y":
+        source = "圣路易斯联储 FRED"
+        url = "https://fred.stlouisfed.org/series/T10Y2Y"
+        values = _fred_spread()
+    elif spec["frequency"] == "日":
         source = "雅虎财经"
         url = f"https://finance.yahoo.com/quote/{quote(symbol)}/"
         values = _yahoo(symbol)

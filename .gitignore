@@ -12,3 +12,4 @@ web/snapshot.tmp
 *.opml
 *.log
 *.local.*
+pulse-events-*.json

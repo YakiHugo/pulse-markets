@@ -9,6 +9,8 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 from zoneinfo import ZoneInfo
 
+from .indicators import stock_metrics
+
 LIMIT = 24
 _WORKERS = ThreadPoolExecutor(max_workers=8, thread_name_prefix="daily")
 _MAX_BYTES = 256 * 1024
@@ -83,10 +85,10 @@ def _read(url: str) -> bytes:
     return body
 
 
-def _number(text: str, scale: int = 1) -> float | None:
+def _number(text, scale: int = 1) -> float | None:
     try:
         value = float(text) * scale
-    except ValueError:
+    except (ValueError, TypeError, OverflowError):
         return None
     return value if math.isfinite(value) else None
 
@@ -123,17 +125,20 @@ def _quotes(keys: list[str]) -> dict:
 def _daily(rows: list) -> list:
     bars = []
     for row in rows:
-        if not isinstance(row, list) or len(row) < 6:
+        if not isinstance(row, list) or len(row) < 5:
             continue
         try:
             day = date.fromisoformat(row[0])
-            opening, close, high, low, volume = map(float, row[1:6])
+            opening, close, high, low = map(float, row[1:5])
         except (TypeError, ValueError, OverflowError):
             continue
         if not all(math.isfinite(n) and n > 0 for n in (opening, close, high, low)):
             continue
-        if math.isfinite(volume):
-            bars.append([day.isoformat(), close, opening, high, low, max(volume, 0.0)])
+        # A missing volume must not move a return window to a different date.
+        volume = _number(row[5]) if len(row) > 5 else None
+        if volume is not None and volume < 0:
+            volume = None
+        bars.append([day.isoformat(), close, opening, high, low, volume])
     # Obsolete US listings can splice a current quote onto years-old history.
     recent = [date.fromisoformat(bar[0]) for bar in bars[-20:]]
     if recent and (recent != sorted(set(recent)) or (recent[-1] - recent[0]).days > 45):
@@ -176,19 +181,21 @@ def stock_data(names: list[str], cache) -> list[dict]:
         raise ValueError(f"最多关注 {LIMIT} 只股票")
     names = [symbol(name) for name in names]
     keys = [_key(name) for name in names]
-    snapshot = cache.get(("quotes", tuple(names)), 10, lambda: _quotes(keys))
+    snapshot = cache.get(("quotes", tuple(names)), 10, lambda: _WORKERS.submit(_quotes, keys).result())
 
     def assemble(name, key):
         item = snapshot.get("data", {}).get(key) or {}
         price = item.get("price")
         if not isinstance(price, (int, float)) or not 0 < price < math.inf:
-            return {"symbol": name, "failed": True}
+            return {"symbol": name, "failed": True, "metrics": None}
         history = cache.get(("bars", key), 900, lambda: _history(key, item["code"]))
+        bars = history.get("data", [])
         return {
             **{field: item[field] for field in _FIELDS},
             "symbol": name, "time": quote_time(item["quote_time"], item["market"]),
             "at": snapshot["at"], "failed": snapshot["failed"],
-            "bars": history.get("data", []), "barsFailed": history["failed"],
+            "bars": bars, "barsFailed": history["failed"],
+            "metrics": stock_metrics(bars, history.get("at"), item["market"]),
         }
 
     return list(_WORKERS.map(assemble, names, keys))

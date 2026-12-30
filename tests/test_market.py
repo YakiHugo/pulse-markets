@@ -100,6 +100,11 @@ class MarketTest(unittest.TestCase):
             "turnover": 2.5, "change_pct": 20, "time": "2024-07-01T12:34:56-04:00",
             "at": "sample", "failed": False, "barsFailed": False,
             "bars": [["2024-07-01", 12, 11, 13, 9, 123]],
+            "metrics": {
+                "date": "2024-07-01", "close": 12, "volume": 123, "intraday": None,
+                "ma50": None, "rvol20": None, "ret1": None, "ret5": None, "ret20": None,
+                "note": "日线可能含盘中值。RVOL20 为当日累计量除以前 20 日均量，未按时段折算。",
+            },
         })
         self.assertEqual([r["currency"] for r in rows], ["USD", "HKD", "CNY"])
         self.assertEqual([r["turnover"] for r in rows], [2.5, 2.5, 25000])
@@ -112,7 +117,8 @@ class MarketTest(unittest.TestCase):
         for price in ["", "0", "-3", "NaN", "Infinity"]:
             self.request.return_value = BytesIO(quote(price=price) + b'v_usMSFT="short";')
             self.assertEqual(market.stock_data(["AAPL", "MSFT"], self.cache), [
-                {"symbol": "AAPL", "failed": True}, {"symbol": "MSFT", "failed": True},
+                {"symbol": "AAPL", "failed": True, "metrics": None},
+                {"symbol": "MSFT", "failed": True, "metrics": None},
             ])
         self.assertEqual(self.request.call_count, 5)
 
@@ -127,8 +133,10 @@ class MarketTest(unittest.TestCase):
         self.request.side_effect = respond
         first, second = market.stock_data(["AAPL", "MSFT"], self.cache)
         self.assertEqual((first["failed"], first["barsFailed"], first["bars"]), (False, True, []))
+        self.assertIsNone(first["metrics"])
         self.assertFalse(second["barsFailed"])
         self.assertEqual(len(second["bars"]), 1)
+        self.assertEqual(second["metrics"]["close"], 12)
 
     def test_failed_refresh_preserves_snapshot(self):
         self.request.return_value = BytesIO(quote())
@@ -161,7 +169,12 @@ class MarketTest(unittest.TestCase):
 
     def test_bad_bars_and_discontinuous_history(self):
         good = ["2024-07-01", 11, 12, 13, 9, 123]
-        broken = [None, [], ["bad", 1, 1, 1, 1, 1], good[:5] + ["NaN"], good[:2] + [0, 2, 1, 2]]
+        broken = [None, [], ["bad", 1, 1, 1, 1, 1], good[:2] + [0, 2, 1, 2]]
         self.assertEqual(market._daily(broken + [good]), [["2024-07-01", 12, 11, 13, 9, 123]])
         self.assertEqual(market._daily([good, good]), [])
         self.assertEqual(market._daily([["2020-01-01", *good[1:]], good]), [])
+
+    def test_missing_volume_preserves_close(self):
+        for extra in ([], [None], ["NaN"], [-1]):
+            row = ["2024-07-01", 11, 12, 13, 9, *extra]
+            self.assertEqual(market._daily([row]), [["2024-07-01", 12, 11, 13, 9, None]])

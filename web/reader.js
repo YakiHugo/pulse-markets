@@ -174,6 +174,7 @@
         remember();
       }
       entries.set(url,info);
+      captureEvents(info.data.items.map(item=>({...item,source:sources.get(url)})),"rss");
       if (info.failed) errors.add(url);
       else errors.delete(url);
       return true;

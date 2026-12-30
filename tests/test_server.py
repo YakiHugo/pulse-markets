@@ -28,6 +28,22 @@ class CacheTests(unittest.TestCase):
         self.assertNotIn("<", script)
         self.assertEqual(json.loads(script.split("=", 1)[1].strip()[:-1]), payload)
 
+    @patch.object(server, "CACHE", server.Cache())
+    @patch.object(server.market, "stock_data")
+    def test_sectors_keep_last_good_table_during_outage(self, fetch):
+        fetch.return_value = [
+            {"symbol": name, "bars": [["2024-07-01", 100, 100, 100, 100, 5]]}
+            for name in ("SPY", "XLK")
+        ]
+        with patch.object(server.time, "monotonic", return_value=0) as clock:
+            first = server.sector_data()
+            self.assertFalse(first["failed"])
+            for stocks in (fetch.return_value[1:], []):
+                clock.return_value += 301
+                fetch.return_value = stocks
+                with patch("builtins.print"):
+                    self.assertEqual(server.sector_data(), dict(first, failed=True))
+
 
 class HTTPTests(unittest.TestCase):
     def setUp(self):
@@ -56,6 +72,30 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(self.request(path)[0], 404, path)
         self.assertEqual(self.request("/", headers={"Host": "example.org"})[0], 403)
         self.assertEqual(self.request("/api/stocks?symbols=!!!")[0], 400)
+
+    @patch.object(server, "CACHE", server.Cache())
+    @patch.object(server.market, "_history")
+    @patch.object(server.market, "_quotes")
+    def test_sector_and_watchlist_batch_share_history(self, quotes, history):
+        item = dict.fromkeys(server.market._FIELDS)
+        item.update(price=110, market="US", quote_time="2024-07-02 16:00:01")
+        quotes.side_effect = lambda keys: {key: dict(item, code=key[2:]) for key in keys}
+        history.return_value = [["2024-07-01", 100, 100, 100, 100, 5],
+                                ["2024-07-02", 110, 110, 110, 110, 7]]
+        for _ in range(2):
+            status, body = self.request("/api/sectors")
+            self.assertEqual(status, 200)
+            table = json.loads(body)["data"]
+            self.assertEqual(len(table["rows"]), 11)
+            self.assertEqual(table["benchmark"]["symbol"], "SPY")
+            self.assertEqual(table["asOf"], "2024-07-02")
+        quotes.assert_called_once()
+        status, body = self.request("/api/stocks?symbols=XLK,SPY,XLK")
+        self.assertEqual(status, 200)
+        items = json.loads(body)
+        self.assertEqual([item["symbol"] for item in items], ["XLK", "SPY"])
+        self.assertEqual(items[0]["metrics"]["ret1"], 10)
+        self.assertEqual(history.call_count, 12)
 
     @patch.object(server.rss, "fetch_feed")
     def test_feed_requires_same_origin_json(self, fetch):
@@ -91,3 +131,20 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.request("/api/earnings?symbols=INVALID!")[0], 400)
         earnings.assert_called_once_with("AAPL")
         events.assert_called_once_with()
+
+    @patch.object(server, "CACHE", server.Cache())
+    @patch.object(server, "fetch_surprises")
+    def test_surprises_only_one_us_ticker_and_cached(self, fetch):
+        for query in ("", "symbol=", "symbol=00700.HK", "symbol=AAPL,AAPL", "symbol=../",
+                      "symbol=AAPL&symbol=MSFT", "symbol=" + "%20" * 25 + "MSFT"):
+            self.assertEqual(self.request("/api/surprises?" + query)[0], 400)
+        fetch.assert_not_called()
+        fetch.return_value = {"symbol": "AAPL", "rows": [], "url": "https://www.nasdaq.com/"}
+        for name in ("aapl", "AAPL"):
+            status, body = self.request("/api/surprises?symbol=" + name)
+            self.assertEqual(status, 200)
+            result = json.loads(body)
+            self.assertTrue(result["at"])
+            self.assertFalse(result["failed"])
+            self.assertEqual(result["data"], fetch.return_value)
+        fetch.assert_called_once_with("AAPL")

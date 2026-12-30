@@ -72,11 +72,13 @@ else (() => {
       const heading=month!==day.slice(0,7)?`<h2>${day.slice(0,4)} 年 ${Number(day.slice(5,7))} 月</h2>`:"";
       month=day.slice(0,7);
       const backup=isBackup(e);
+      const forecast=estimateSnapshot(e);
       const url=/^https:\/\//.test(e.url)?`<a href="${esc(e.url)}" rel="noopener noreferrer" target="_blank">${esc(e.source)} ↗</a>`:esc(e.source);
       return `${heading}<div class="event-row">
         <time>${day.slice(5)}<small>${time(e)}</small></time>
         <div><strong>${esc(e.title)}</strong><span class="tag">${esc(e.category)}</span>${backup?"<em>备用</em>":""}
-        <p>${esc(e.detail.replace(/^【备用】/,""))}</p></div>${url}</div>`;
+        <p>${esc(e.detail.replace(/^【备用】/,""))}</p>${forecast?`<p class="forecast">${esc(forecast.detail)}<br>
+          ${esc(forecast.source)} · 采集 ${cnTime(reports.find(r=>r.symbol===e.symbol)?.at)}</p>`:""}</div>${url}</div>`;
     }).join("") || `<p class="empty">${loading?"正在更新日程…":"所选时间范围内暂无匹配日程"}</p>`;
   }
   function isBackup(e) {
@@ -96,6 +98,8 @@ else (() => {
     macro=results[0].status==="fulfilled"?results[0].value:{...macro,failed:true};
     reportError=results[1].status==="rejected";
     reports=reportError?reports.filter(r=>watch.includes(r.symbol)):results[1].value;
+    if (!reportError) captureEvents(reports.filter(r=>!r.failed && watch.includes(r.symbol))
+      .map(r=>estimateSnapshot(r.event)).filter(Boolean),"estimate");
     loading=false;
     last=Date.now();
     drawAgenda();

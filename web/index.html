@@ -6,12 +6,15 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <title>Pulse Markets · 市场看板</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 36 36' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M2 24L12 13L18 21L32 6' fill='none' stroke='%236b9eff' stroke-width='6'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 36 36' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M2 24L12 13L18 21L32 6' fill='none' stroke='%23ffae56' stroke-width='6'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="monitor.css">
   <link rel="stylesheet" href="reader.css">
   <link rel="stylesheet" href="tracking.css">
+  <link rel="stylesheet" href="radar.css">
   <script defer src="snapshot.js"></script>
   <script defer src="matching.js"></script>
+  <script defer src="radar.js"></script>
+  <script defer src="events.js"></script>
   <script defer src="monitor.js"></script>
   <script defer src="reader.js"></script>
   <script defer src="alerts.js"></script>
@@ -21,11 +24,11 @@
 <header>
   <div class="wrap mast">
     <a class="wordmark" href="#overview" aria-label="Pulse 市场看板">
-      <svg viewBox="0 0 40 32" aria-hidden="true"><path d="M0 27 13 5h7L7 27Zm11 0L24 5h7L18 27Zm11 0L35 5h5L29 27Z" fill="currentColor"/><path d="M24 5h7L18 27h-7Z" fill="#abd1ff"/></svg>
+      <svg viewBox="0 0 40 32" aria-hidden="true"><path d="M0 27 13 5h7L7 27Zm11 0L24 5h7L18 27Zm11 0L35 5h5L29 27Z" fill="currentColor"/><path d="M24 5h7L18 27h-7Z" fill="#ffd79a"/></svg>
       PULSE
     </a>
     <nav aria-label="看板模块">
-      <a href="#overview">市场总览</a><a href="#watch">自选行情</a><a href="#macro">宏观数据</a><a href="#wire">财经快讯</a>
+      <a href="#overview">市场总览</a><a href="#radar">板块雷达</a><a href="#watch">自选行情</a><a href="#macro">宏观数据</a><a href="#wire">财经快讯</a>
       <a href="#reader" id="read-link">RSS 订阅 <span id="unread" hidden></span></a>
       <a href="#agenda">财经日历</a>
     </nav>
@@ -42,9 +45,22 @@
   <div id="notice" role="status" hidden></div>
   <button id="alert-banner" aria-live="polite" hidden></button>
   <section id="macro" aria-label="宏观指标"></section>
-  <a href="#agenda" id="upcoming" hidden></a>
+  <section id="radar" aria-label="板块雷达">
+    <div class="radar-title">
+      <div><h1>美股行业强弱</h1><p id="radar-date"></p></div>
+      <div class="periods" role="group" aria-label="板块比较周期">
+        <button data-period="1" aria-pressed="true">1 日</button>
+        <button data-period="5" aria-pressed="false">5 日</button>
+        <button data-period="20" aria-pressed="false">20 日</button>
+      </div>
+    </div>
+    <div class="panel" id="breadth"></div>
+    <div class="panel" id="sector-table"></div>
+    <p class="method" id="sector-note"></p>
+  </section>
   <div id="layout">
     <div id="primary">
+      <a id="sector-strip" class="panel" href="#radar" aria-label="查看板块雷达"></a>
       <section class="panel" id="focus" aria-label="行情走势">
         <div class="focus-top">
           <div id="identity"></div>
@@ -53,11 +69,13 @@
         <div class="quote-row">
           <div id="quote"></div>
           <div class="stock-actions" hidden>
+            <button id="ticker-earnings" hidden>财报对比</button>
             <button id="ticker-stories">相关资讯</button>
             <button id="ticker-alert"><span data-icon="bell"></span>设提醒</button>
           </div>
         </div>
         <div id="plot" role="img" tabindex="0"></div>
+        <div id="chart-key" hidden></div>
         <div id="meta"></div>
       </section>
       <section class="panel" id="watch" aria-labelledby="watch-title">
@@ -70,11 +88,26 @@
             <button class="add" id="add"><span data-icon="plus"></span>添加自选</button>
           </div>
         </div>
+        <div id="screening">
+          <span id="market-stats"></span>
+          <select id="screen" aria-label="自选股筛选">
+            <option value="">全部自选</option>
+            <option value="volume">放量 ≥ 1.5 倍</option>
+            <option value="above">站上 50 日线</option>
+            <option value="below">低于 50 日线</option>
+            <option value="strength">5 日、20 日均上涨</option>
+          </select>
+        </div>
+        <div class="table-wrap">
         <table>
           <thead><tr>
             <th>标的</th>
             <th><button data-sort="price">最新价</button></th>
             <th><button data-sort="change_pct">涨跌幅</button></th>
+            <th class="research"><button data-sort="ret5">5 日</button></th>
+            <th class="research"><button data-sort="ret20">20 日</button></th>
+            <th class="research"><button data-sort="distance">距 MA50</button></th>
+            <th class="wide"><button data-sort="rvol20" title="最新日成交量与此前 20 日均量之比">量比 20</button></th>
             <th class="wide"><button data-sort="turnover">成交额</button></th>
             <th>近 20 日</th>
             <th class="wide">北京时间</th>
@@ -82,15 +115,19 @@
           </tr></thead>
           <tbody id="rows"></tbody>
         </table>
+        </div>
         <p id="no-rows" class="empty" hidden></p>
+        <p class="method" id="watch-note">量比 20 为最新日线成交量 ÷ 此前 20 日均量。⋆ 表示盘中数据，未按时段折算。距 MA50 为最新日线价格相对 50 日均线的偏离。日线缺失、过期或与报价日期不一致时不参与筛选。</p>
       </section>
       <section class="panel" id="economy" aria-label="全部宏观数据"></section>
     </div>
     <section class="panel" id="wire" aria-labelledby="wire-title">
+      <a href="#agenda" id="upcoming" hidden></a>
       <div class="head">
         <h2 id="wire-title"><span data-icon="bolt"></span>财经快讯</h2>
         <div class="tools">
           <label class="switch"><input type="checkbox" id="important"><i></i>只看重要</label>
+          <button id="event-open" class="icon" title="事件存档与导出" aria-label="事件存档与导出" data-icon="archive"></button>
           <button class="icon" id="filter" title="搜索快讯和筛选来源" aria-label="搜索快讯和筛选来源" aria-expanded="false" data-icon="search"></button>
         </div>
       </div>
@@ -99,6 +136,11 @@
         <select id="source" aria-label="快讯来源"><option value="">全部来源</option><option>方程式新闻</option><option>华尔街见闻</option></select>
       </div>
       <div id="categories" aria-label="快讯类别"></div>
+      <div id="event-tools">
+        <select id="kind" aria-label="事件类型"><option value="">所有事件</option><option>财报</option><option>指引</option><option>回购</option><option>并购</option><option>监管</option><option>宏观</option><option>其他</option></select>
+        <span id="wire-count"></span>
+        <button id="archive-link">事件存档与导出 ↗</button>
+      </div>
       <div id="feed" tabindex="0"></div>
     </section>
   </div>
@@ -137,6 +179,25 @@
     <span>公开行情可能延迟 <b>·</b> 北京时间 UTC+8</span>
   </footer>
 </main>
+<dialog id="surprises" aria-labelledby="eps-title">
+  <div class="head"><h2 id="eps-title">最近四季 EPS</h2><button class="icon" data-close data-icon="x" aria-label="关闭"></button></div>
+  <div id="eps-rows" role="status"></div>
+  <p>差额为实际每股收益减去一致预期，保留负值。Nasdaq 仅提供报告日期，历史预期可能经过修订，无法据此还原发布时刻或当时可见的预期。</p>
+</dialog>
+<dialog id="event-vault" aria-labelledby="vault-title">
+  <div class="head"><h2 id="vault-title"><span data-icon="archive"></span>事件存档</h2><button class="icon" data-close data-icon="x" aria-label="关闭"></button></div>
+  <label>在此浏览器保留最近 500 条版本<input type="checkbox" id="keep-events"></label>
+  <p id="vault-count" role="status"></p>
+  <p>分别记录原文发布时间和本页收到各版本的时间。分类和自选关联由关键词推断。未开启保留时仅在本页暂存。</p>
+  <div id="vault-controls">
+    <select id="export-channel" aria-label="导出来源"><option value="">全部来源</option><option value="news">快讯</option><option value="rss">RSS</option><option value="estimate">盈利预期</option></select>
+    <input type="search" id="event-search" placeholder="搜索标题、来源" aria-label="搜索事件存档">
+    <button class="add" id="event-export">导出 JSON</button>
+  </div>
+  <div id="vault-list"></div>
+  <p>导出所选结果，包含原文链接、摘要、来源和按当前自选匹配到的代码。仅供个人本地研究，请妥善保管。</p>
+  <button id="clear-events">清空存档</button>
+</dialog>
 <dialog id="alerts" aria-labelledby="alert-title">
   <div class="head"><h2 id="alert-title"><span data-icon="bell"></span>价格提醒</h2><button class="icon" data-close data-icon="x" aria-label="关闭"></button></div>
   <form id="new-alert">
@@ -196,7 +257,7 @@
   <label>行情与快讯<select id="cadence"><option value="30">每 30 秒刷新</option><option value="60">每分钟刷新</option><option value="300">每 5 分钟刷新</option><option value="0">手动刷新</option></select></label>
   <label>涨跌颜色<select id="palette"><option value="cn">红涨绿跌</option><option value="us">绿涨红跌</option></select></label>
   <p id="source-info"></p>
-  <p>腾讯财经提供股价、成交额与前复权日线。日线含盘中值，成交额按原币显示。宏观日频数据来自雅虎财经，月度数据来自美国劳工统计局。快讯来自方程式新闻与华尔街见闻。</p>
+  <p>腾讯财经提供股价、成交额与前复权日线。日线含盘中值，成交额按原币显示。宏观日频数据来自雅虎财经与 FRED，月度数据来自美国劳工统计局。快讯来自方程式新闻与华尔街见闻。</p>
 </dialog>
 <div id="toast" role="status" hidden></div>
 </body>

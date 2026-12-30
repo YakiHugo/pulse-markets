@@ -44,6 +44,47 @@ class EarningsTest(unittest.TestCase):
         self.assertEqual(event["category"], "财报")
         self.assertEqual(event["source"], "Nasdaq")
         self.assertEqual(event["url"], "https://www.nasdaq.com/market-activity/stocks/aapl/earnings")
+        self.assertNotIn("estimate", event)
+
+    def test_current_quarter_consensus_and_prior_year(self):
+        report = (
+            "Report after market close. According to Zacks Investment Research, based on  10 "
+            "analysts' forecasts, the consensus EPS forecast for the quarter is $2.94. "
+            " The reported EPS for the same quarter last year was $2.84."
+        )
+        event = self.fetch(announcement(report=report))
+        self.urlopen.assert_called_once()
+        self.assertIn("盘后", event["detail"])
+        self.assertEqual(event["estimate"], {
+            "eps": 2.94, "analysts": 10, "previous": 2.84, "provider": "Zacks Investment Research",
+        })
+
+    def test_negative_zero_and_missing_comparisons(self):
+        for clause, forecast, prior, expected in (
+            ("based on 6 analysts' forecasts, ", "$-0.7", "$-0.66", (-0.7, 6, -0.66)),
+            ("based on 1 analyst’s forecast, ", "-$0.08", "$0", (-0.08, 1, 0)),
+            ("based on N/A analysts' forecasts, ", "$0", "N/A", (0, None, None)),
+            ("", "$1.25", None, (1.25, None, None)),
+        ):
+            report = (f"According to Zacks Investment Research, {clause}"
+                      f"the consensus EPS forecast for the quarter is {forecast}.")
+            if prior:
+                report += f" The reported EPS for the same quarter last year was {prior}."
+            with self.subTest(report=report):
+                item = self.fetch(announcement(report=report))["estimate"]
+                self.assertEqual((item["eps"], item["analysts"], item["previous"]), expected)
+
+    def test_ambiguous_estimates_do_not_suppress_event(self):
+        report = "According to Zacks Investment Research, the consensus EPS forecast for the quarter is $2."
+        for text in (
+            None, {}, "The reported EPS for the same quarter last year was $2.84.",
+            report.replace("Zacks Investment Research", "another source"),
+            report.replace("quarter", "year"), report.replace("EPS", "revenue"),
+            report.replace("$2", "N/A"), report.replace("$2", "$2.5%"),
+            report.replace("$2", "$2.5.3"), report + " " + report,
+        ):
+            with self.subTest(text=text):
+                self.assertNotIn("estimate", self.fetch(announcement(report=text)))
 
     def test_eastern_today_and_imprecise_windows(self):
         for text, label in [("before market open", "盘前"), ("after market close", "盘后")]:
@@ -83,3 +124,33 @@ class EarningsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             earnings.fetch_earnings("AAPL/../../")
         self.urlopen.assert_not_called()
+
+    def test_reported_eps_and_same_quarter_forecast(self):
+        rows = [
+            dict(fiscalQtrEnd="Mar 2026", dateReported="4/30/2026", eps=-0.12, consensusForecast="-0.15"),
+            dict(fiscalQtrEnd="Jun 2026", dateReported="7/30/2026", eps=0, consensusForecast="N/A"),
+            dict(fiscalQtrEnd="Sep 2026", dateReported="invalid", eps=99, consensusForecast="0"),
+        ]
+        body = {"status": {"rCode": 200}, "data": {
+            "symbol": "aapl", "earningsSurpriseTable": {"rows": rows},
+        }}
+        self.urlopen.return_value = BytesIO(json.dumps(body).encode())
+        data = earnings.fetch_surprises("aapl")
+        self.assertEqual(self.urlopen.call_args.args[0].full_url,
+                         "https://api.nasdaq.com/api/company/AAPL/earnings-surprise")
+        self.assertEqual(self.urlopen.call_args.kwargs["timeout"], 8)
+        self.assertEqual(data["rows"], [
+            {"quarter": "Jun 2026", "date": "2026-07-30", "actual": 0, "consensus": None},
+            {"quarter": "Mar 2026", "date": "2026-04-30", "actual": -0.12, "consensus": -0.15},
+        ])
+        self.urlopen.return_value = BytesIO(json.dumps(body).encode())
+        with self.assertRaises(ValueError):
+            earnings.fetch_surprises("MSFT")
+
+    def test_surprises_skip_non_us_and_reject_oversized_response(self):
+        with self.assertRaises(ValueError):
+            earnings.fetch_surprises("00700.HK")
+        self.urlopen.assert_not_called()
+        self.urlopen.return_value = BytesIO(b"x" * 65537)
+        with self.assertRaises(ValueError):
+            earnings.fetch_surprises("AAPL")

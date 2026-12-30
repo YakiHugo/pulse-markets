@@ -20,6 +20,23 @@ def bls(rows):
 
 
 class MacroTest(unittest.TestCase):
+    def test_spread_is_in_basis_points_and_skips_holidays(self):
+        body = (b"observation_date,T10Y2Y\n2024-07-05,0.34\n2024-07-04,\n"
+                b"2024-07-03,.\n2024-07-02,-0.25\n2024-07-01,0.00\n")
+        with patch.object(macro, "urlopen", return_value=BytesIO(body)) as request:
+            data = macro.fetch_macro("t10y2y")
+        self.assertIn("fred.stlouisfed.org/graph/fredgraph.csv?id=T10Y2Y&cosd=",
+                      request.call_args.args[0].full_url)
+        self.assertEqual(macro.MACRO["t10y2y"]["unit"], "bp")
+        self.assertEqual(data["url"], "https://fred.stlouisfed.org/series/T10Y2Y")
+        self.assertEqual(data["points"], [["2024-07-01", 0], ["2024-07-02", -25], ["2024-07-05", 34]])
+
+    def test_wrong_or_empty_spread_rejected(self):
+        for body in (b"observation_date,DGS10\n2024-07-01,4.35\n",
+                     b"observation_date,T10Y2Y\n2024-07-01,NaN\n", b"x" * 65537):
+            with patch.object(macro, "urlopen", return_value=BytesIO(body)), self.assertRaises(ValueError):
+                macro.fetch_macro("t10y2y")
+
     def test_exchange_dates_and_missing_quotes(self):
         # 伦敦夏令时午夜对应 UTC 前一天 23 时。
         start = datetime.fromisoformat("2026-06-01T23:00:00+00:00").timestamp()

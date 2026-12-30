@@ -9,9 +9,9 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from . import market, rss
+from . import indicators, market, rss
 from .calendar import fetch_events
-from .earnings import fetch_earnings
+from .earnings import fetch_earnings, fetch_surprises
 from .macro import MACRO, fetch_macro
 from .news import fetch_news
 
@@ -28,6 +28,9 @@ ASSETS = {
     "/alerts.js": ("alerts.js", "text/javascript"),
     "/agenda.js": ("agenda.js", "text/javascript"),
     "/tracking.css": ("tracking.css", "text/css"),
+    "/radar.js": ("radar.js", "text/javascript"),
+    "/radar.css": ("radar.css", "text/css"),
+    "/events.js": ("events.js", "text/javascript"),
 }
 
 
@@ -57,7 +60,8 @@ class Cache:
             if not pending:
                 self.loading[key] = threading.Event()
         if pending:
-            pending.wait(15)
+            if not pending.wait(15):
+                return {**previous, "failed": True}
             with self.lock:
                 return self.data.get(key, (0, {**previous, "failed": True}))[1]
         try:
@@ -83,6 +87,7 @@ CACHE = Cache()
 FEEDS = Cache(limit=32)
 FEED_SLOTS = threading.BoundedSemaphore(4)
 EARNINGS_POOL = ThreadPoolExecutor(max_workers=4)
+MACRO_POOL = ThreadPoolExecutor(max_workers=8)
 
 
 def config():
@@ -96,10 +101,24 @@ def bootstrap(payload):
 def macro_data():
     def get(key):
         ttl = 21600 if MACRO[key]["frequency"] == "月" else 300
+        if key == "t10y2y":
+            ttl = 3600
         return CACHE.get(("macro", key), ttl, lambda: fetch_macro(key))
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        return dict(zip(MACRO, pool.map(get, MACRO)))
+    return dict(zip(MACRO, MACRO_POOL.map(get, MACRO)))
+
+
+def sector_data():
+    def load():
+        stocks = market.stock_data(["SPY", *indicators.SECTORS], CACHE)
+        table = indicators.sector_table(stocks)
+        if table["benchmark"]["failed"] or all(row["failed"] for row in table["rows"]):
+            raise ValueError("No comparable sector data")
+        return table
+
+    result = CACHE.get(("sectors",), 300, load)
+    data = result.get("data") or indicators.sector_table([])
+    return {"at": result.get("at"), "failed": result["failed"], "data": data}
 
 
 def news_data():
@@ -135,8 +154,9 @@ def snapshot():
         macro = pool.submit(macro_data)
         news = pool.submit(news_data)
         agenda = pool.submit(calendar_data)
+        sectors = pool.submit(sector_data)
     payload.update(stocks=stocks.result(), series=macro.result(), news=news.result(),
-                   agenda=agenda.result(), at=now())
+                   agenda=agenda.result(), sectors=sectors.result(), at=now())
     if not (any(s.get("price") for s in payload["stocks"]) or payload["news"].get("data")
             or any(item.get("data") for item in payload["series"].values())):
         raise RuntimeError("无可用数据，未更新快照")
@@ -208,10 +228,23 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return self.reply(b"{}", status=400)
             result = earnings_data(names) if url.path == "/api/earnings" else market.stock_data(names, CACHE)
+        elif url.path == "/api/surprises":
+            try:
+                if len(url.query) > 64:
+                    raise ValueError
+                name = market.symbol(parse_qs(url.query, max_num_fields=1)["symbol"][0])
+                if name[0].isdigit():
+                    raise ValueError
+            except (KeyError, ValueError):
+                return self.reply(b"{}", status=400)
+            result = CACHE.get(("surprises", name), 21600,
+                               lambda: EARNINGS_POOL.submit(fetch_surprises, name).result())
         elif url.path == "/api/calendar":
             result = calendar_data()
         elif url.path == "/api/macro":
             result = macro_data()
+        elif url.path == "/api/sectors":
+            result = sector_data()
         elif url.path == "/api/news":
             result = news_data()
         elif url.path == "/api/health":
